@@ -1,0 +1,7 @@
+{
+  "name": "garcon-website",
+  "private": true,
+  "scripts": {
+    "build": "bun build-site.ts"
+  }
+}
