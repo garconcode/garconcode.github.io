@@ -47,4 +47,5 @@ for (const [from, to] of redirects) {
   await Bun.write(`dist/product${from}/index.html`, html);
   await Bun.write(`dist/product${from}.html`, html);
 }
+await $`cp -R dist/product/docs dist/product/docs.html dist/product/install.sh dist/manual/`;
 console.log(`Generated ${redirects.size} product redirects and their .html aliases.`);

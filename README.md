@@ -18,7 +18,35 @@ The [Pages workflow](.github/workflows/pages.yml) selects the latest successful 
 
 Pull requests build without deploying. Pushes to `main` and manual runs on `main` publish the manual. Every six hours the workflow checks for a new source revision and skips unchanged deployments.
 
-- Enable **GitHub Actions** as the Pages source and set the custom domain to `docs.garconcode.com`. Point the `docs` DNS CNAME to `garconcode.github.io` and enable HTTPS. Pages serves `dist/manual/` at the domain root.
-- Merge the contents of `dist/product/` (the `product-redirects` workflow artifact) into the static site served at `garconcode.com`. It leaves the home page untouched. Serve `/install.sh` directly over HTTPS as plain text. It is copied unchanged from the same Garcon checkout. Enable directory indexes and preserve queries and fragments when adding trailing slashes, including for `/docs`. For example, `/docs/executors/connect/` opens `https://docs.garconcode.com/executors/connect/`. Legacy links such as `/docs/quickstart.html` also work. The redirect script preserves queries and fragments. Without JavaScript the fallback opens only the destination path.
+Enable **GitHub Actions** as the Pages source and leave the Pages custom domain empty. Pages serves `dist/manual/` at `https://garconcode.github.io/`. The scheduled check reads [the published revision](https://garconcode.github.io/source.txt) directly. The origin contains the manual at `/`, static redirects under `/docs/` and at `/docs.html`, and the unchanged `/install.sh` from the selected Garcon commit.
 
-After each Pages release, deploy the matching product artifact separately to update the installer and redirects. Pages does not publish the product artifact. A host-level permanent redirect can replace the static redirects if it handles the same legacy paths and preserves queries and fragments. Keep serving the installer separately.
+## Nginx proxy setup
+
+Point both public domains at Nginx and terminate TLS there. Configure these routes independently of the Pages deployment.
+
+| Public host | Requests to forward |
+| --- | --- |
+| `docs.garconcode.com` | All paths with the URI intact. This is the canonical manual host. |
+| `garconcode.com` | Exact `/install.sh` for the installer. For static redirects, also forward exact `/docs`, exact `/docs.html` and the `/docs/` subtree. Keep the full `/docs` prefix and query string. Leave the home page and other product routes independent. |
+
+Use these directives in each matching proxy location. The upstream URL has no trailing slash so Nginx retains the request URI. Adjust the trusted CA bundle path for the host. Strip cookies and authorization before forwarding to the public origin.
+
+```nginx
+proxy_pass https://garconcode.github.io;
+proxy_set_header Host garconcode.github.io;
+proxy_set_header Cookie "";
+proxy_set_header Authorization "";
+proxy_ssl_server_name on;
+proxy_ssl_name garconcode.github.io;
+proxy_ssl_verify on;
+proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+proxy_ssl_verify_depth 3;
+```
+
+The static aliases use directory indexes. Keep trailing-slash redirects on the public host and preserve the query string. For example, `/docs/executors/connect/` opens `https://docs.garconcode.com/executors/connect/`. The browser script carries queries and fragments to the destination. Without JavaScript the fallback opens only the destination path.
+
+Nginx can instead redirect ordinary product documentation paths directly to the canonical host, removing the `/docs` prefix and retaining queries. Leave fragments out of the redirect target so browsers inherit them. Handle legacy aliases such as `/docs/quickstart.html` and `/docs/find` before general rules.
+
+## Product fallback
+
+The separate `product-redirects` artifact (`dist/product/`) can be served by the product site for legacy links such as `/guide`, `/commands` and `/install`, including their `.html` aliases. It also contains the documentation redirects and installer for static hosting with directory indexes. Deploy it separately if needed. Never overlay the whole artifact on the manual because `/commands/` would redirect to itself.
